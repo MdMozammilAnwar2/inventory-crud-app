@@ -12,7 +12,7 @@ concurrency:
 env:
   APP_NAME: inventory-crud-app
   STACK_NAME: inventory-crud-app
-  AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
 
 jobs:
   build:
@@ -87,6 +87,10 @@ jobs:
             STACK=$(aws elasticbeanstalk list-available-solution-stacks \
               --query "SolutionStacks[?contains(@, 'Amazon Linux 2023') && contains(@, 'Node.js 22')] | [0]" \
               --output text)
+          fi
+          if [ -z "$STACK" ] || [ "$STACK" = "None" ]; then
+            echo "::error::No Elastic Beanstalk Node.js 22 platform found in $AWS_REGION (region may be blocked by your AWS Organization)"
+            exit 1
           fi
           echo "Using platform: $STACK"
           echo "name=$STACK" >> "$GITHUB_OUTPUT"
