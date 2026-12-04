@@ -80,13 +80,21 @@ jobs:
         run: |
           CURRENT=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
             --query "Stacks[0].Parameters[?ParameterKey=='SolutionStackName'].ParameterValue" \
-            --output text 2>/dev/null || true)
+            --output text 2>/tmp/cfn_err || true)
+          if grep -q "AccessDenied" /tmp/cfn_err; then
+            cat /tmp/cfn_err
+            echo "::error::CloudFormation is blocked for this AWS account in $AWS_REGION (Organization policy or IAM)."
+            exit 1
+          fi
           if [ -n "$CURRENT" ] && [ "$CURRENT" != "None" ]; then
             STACK="$CURRENT"
           else
             STACK=$(aws elasticbeanstalk list-available-solution-stacks \
-              --query "SolutionStacks[?contains(@, 'Amazon Linux 2023') && contains(@, 'Node.js 22')] | [0]" \
-              --output text)
+              --query "SolutionStacks[?contains(@, 'Amazon Linux 2023') && contains(@, 'running Node.js')]" \
+              --output text | tr '\t' '\n' | sort -t' ' -k8,8V | tail -1)
+            echo "Node.js platforms available:"
+            aws elasticbeanstalk list-available-solution-stacks \
+              --query "SolutionStacks[?contains(@, 'Node.js')]" --output text | tr '\t' '\n' | head -10
           fi
           if [ -z "$STACK" ] || [ "$STACK" = "None" ]; then
             echo "::error::No Elastic Beanstalk Node.js 22 platform found in $AWS_REGION (region may be blocked by your AWS Organization)"
