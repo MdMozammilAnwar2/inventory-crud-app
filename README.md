@@ -57,7 +57,7 @@ The workflow `.github/workflows/deploy.yml` does everything:
 
 **Repository secrets required** (Settings → Secrets and variables → Actions):
 - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` — an IAM user with permission for CloudFormation, Elastic Beanstalk, EC2, RDS, S3, IAM role creation (e.g. `AdministratorAccess-AWSElasticBeanstalk` + `AmazonRDSFullAccess` + `IAMFullAccess` + `AWSCloudFormationFullAccess`, or `AdministratorAccess` for a sandbox account)
-- `DB_PASSWORD` — database password (already set)
+The database password is generated automatically and stored in AWS Secrets Manager (`inventory-crud-app-db-password`).
 
 Optional repository variable `AWS_REGION` (default `ap-south-1`, Mumbai).
 

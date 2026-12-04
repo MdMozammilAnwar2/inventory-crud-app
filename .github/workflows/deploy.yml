@@ -48,13 +48,12 @@ jobs:
         env:
           KEY: ${{ secrets.AWS_ACCESS_KEY_ID }}
           SECRET: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          DBPW: ${{ secrets.DB_PASSWORD }}
         run: |
-          if [ -n "$KEY" ] && [ -n "$SECRET" ] && [ -n "$DBPW" ]; then
+          if [ -n "$KEY" ] && [ -n "$SECRET" ]; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
             echo "ok=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / DB_PASSWORD repo secrets are not set yet - build succeeded, deploy skipped."
+            echo "::warning::AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY repo secrets are not set yet - build succeeded, deploy skipped."
           fi
     outputs:
       aws_ready: ${{ steps.check.outputs.ok }}
@@ -101,8 +100,7 @@ jobs:
             --no-fail-on-empty-changeset \
             --parameter-overrides \
               AppName="$APP_NAME" \
-              SolutionStackName="${{ steps.platform.outputs.name }}" \
-              DBPassword="${{ secrets.DB_PASSWORD }}"
+              SolutionStackName="${{ steps.platform.outputs.name }}"
 
       - name: Upload and deploy new app version
         id: deploy

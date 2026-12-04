@@ -16,10 +16,6 @@ Parameters:
   DBUser:
     Type: String
     Default: appuser
-  DBPassword:
-    Type: String
-    NoEcho: true
-    MinLength: 12
   InstanceType:
     Type: String
     Default: t3.micro
@@ -28,6 +24,15 @@ Parameters:
     Default: db.t3.micro
 
 Resources:
+  # ---------- Database password (generated, kept in Secrets Manager) ----------
+  DBSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub ${AppName}-db-password
+      GenerateSecretString:
+        PasswordLength: 24
+        ExcludePunctuation: true
+
   # ---------- Security groups ----------
   AppSecurityGroup:
     Type: AWS::EC2::SecurityGroup
@@ -63,7 +68,7 @@ Resources:
       StorageType: gp3
       DBName: !Ref DBName
       MasterUsername: !Ref DBUser
-      MasterUserPassword: !Ref DBPassword
+      MasterUserPassword: !Sub '{{resolve:secretsmanager:${DBSecret}}}'
       PubliclyAccessible: false
       MultiAZ: false
       BackupRetentionPeriod: 1
@@ -152,7 +157,7 @@ Resources:
           Value: !Ref DBUser
         - Namespace: aws:elasticbeanstalk:application:environment
           OptionName: DB_PASSWORD
-          Value: !Ref DBPassword
+          Value: !Sub '{{resolve:secretsmanager:${DBSecret}}}'
         - Namespace: aws:elasticbeanstalk:application:environment
           OptionName: DB_SSL
           Value: 'true'
