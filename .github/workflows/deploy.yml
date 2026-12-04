@@ -1,0 +1,154 @@
+name: Build and deploy to AWS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-aws
+  cancel-in-progress: false
+
+env:
+  APP_NAME: inventory-crud-app
+  STACK_NAME: inventory-crud-app
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build React client
+        working-directory: client
+        run: |
+          npm ci
+          npm run build
+
+      - name: Package server + client into a deploy bundle
+        run: |
+          rm -rf server/public
+          cp -r client/dist server/public
+          cd server
+          # Elastic Beanstalk runs `npm install` itself from package.json / package-lock.json
+          zip -r ../app-bundle.zip . -x ".env" -x "node_modules/*"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-bundle
+          path: app-bundle.zip
+
+      - name: Check AWS secrets
+        id: check
+        env:
+          KEY: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          SECRET: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          DBPW: ${{ secrets.DB_PASSWORD }}
+        run: |
+          if [ -n "$KEY" ] && [ -n "$SECRET" ] && [ -n "$DBPW" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / DB_PASSWORD repo secrets are not set yet - build succeeded, deploy skipped."
+          fi
+    outputs:
+      aws_ready: ${{ steps.check.outputs.ok }}
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.aws_ready == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-bundle
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Find latest Elastic Beanstalk Node.js platform
+        id: platform
+        run: |
+          CURRENT=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
+            --query "Stacks[0].Parameters[?ParameterKey=='SolutionStackName'].ParameterValue" \
+            --output text 2>/dev/null || true)
+          if [ -n "$CURRENT" ] && [ "$CURRENT" != "None" ]; then
+            STACK="$CURRENT"
+          else
+            STACK=$(aws elasticbeanstalk list-available-solution-stacks \
+              --query "SolutionStacks[?contains(@, 'Amazon Linux 2023') && contains(@, 'Node.js 22')] | [0]" \
+              --output text)
+          fi
+          echo "Using platform: $STACK"
+          echo "name=$STACK" >> "$GITHUB_OUTPUT"
+
+      - name: Create / update infrastructure (first run takes ~15 min for the database)
+        run: |
+          aws cloudformation deploy \
+            --stack-name "$STACK_NAME" \
+            --template-file infra/stack.yml \
+            --capabilities CAPABILITY_IAM \
+            --no-fail-on-empty-changeset \
+            --parameter-overrides \
+              AppName="$APP_NAME" \
+              SolutionStackName="${{ steps.platform.outputs.name }}" \
+              DBPassword="${{ secrets.DB_PASSWORD }}"
+
+      - name: Upload and deploy new app version
+        id: deploy
+        run: |
+          VERSION="v-${GITHUB_SHA::8}-${GITHUB_RUN_ATTEMPT}"
+          ENV_NAME="${APP_NAME}-env"
+          BUCKET=$(aws elasticbeanstalk create-storage-location --query S3Bucket --output text)
+          KEY="${APP_NAME}/${VERSION}.zip"
+
+          aws s3 cp app-bundle.zip "s3://${BUCKET}/${KEY}"
+          aws elasticbeanstalk create-application-version \
+            --application-name "$APP_NAME" \
+            --version-label "$VERSION" \
+            --source-bundle S3Bucket="$BUCKET",S3Key="$KEY" \
+            --process
+
+          # wait until the version is processed
+          for i in $(seq 1 30); do
+            STATUS=$(aws elasticbeanstalk describe-application-versions \
+              --application-name "$APP_NAME" --version-labels "$VERSION" \
+              --query "ApplicationVersions[0].Status" --output text)
+            [ "$STATUS" = "PROCESSED" ] && break
+            [ "$STATUS" = "FAILED" ] && { echo "Version processing failed"; exit 1; }
+            sleep 5
+          done
+
+          aws elasticbeanstalk update-environment \
+            --environment-name "$ENV_NAME" \
+            --version-label "$VERSION"
+          aws elasticbeanstalk wait environment-updated --environment-names "$ENV_NAME"
+
+          HEALTH=$(aws elasticbeanstalk describe-environments --environment-names "$ENV_NAME" \
+            --query "Environments[0].[Health,VersionLabel]" --output text)
+          echo "Environment health / version: $HEALTH"
+
+          URL=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
+            --query "Stacks[0].Outputs[?OutputKey=='AppURL'].OutputValue" --output text)
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "## 🚀 Deployed: $URL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Smoke test
+        run: |
+          URL="${{ steps.deploy.outputs.url }}"
+          for i in $(seq 1 20); do
+            if curl -fsS "$URL/api/health"; then echo; echo "App is live at $URL"; exit 0; fi
+            sleep 15
+          done
+          echo "Health check did not pass at $URL/api/health"
+          exit 1
