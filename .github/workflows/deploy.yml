@@ -3,6 +3,7 @@ name: Build and deploy to AWS
 on:
   push:
     branches: [main]
+    paths-ignore: ['mobile/**', '.github/workflows/mobile-apk.yml']
   workflow_dispatch:
 
 concurrency:
