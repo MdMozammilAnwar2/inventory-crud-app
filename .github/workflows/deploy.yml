@@ -12,7 +12,7 @@ concurrency:
 env:
   APP_NAME: inventory-crud-app
   STACK_NAME: inventory-crud-app
-  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-southeast-2' }}
 
 jobs:
   build:

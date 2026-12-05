@@ -59,7 +59,7 @@ The workflow `.github/workflows/deploy.yml` does everything:
 - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` — an IAM user with permission for CloudFormation, Elastic Beanstalk, EC2, RDS, S3, IAM role creation (e.g. `AdministratorAccess-AWSElasticBeanstalk` + `AmazonRDSFullAccess` + `IAMFullAccess` + `AWSCloudFormationFullAccess`, or `AdministratorAccess` for a sandbox account)
 The database password is generated automatically and stored in AWS Secrets Manager (`inventory-crud-app-db-password`).
 
-Optional repository variable `AWS_REGION` (default `us-east-1`).
+Optional repository variable `AWS_REGION` (default `ap-southeast-2`, Sydney — the only region this AWS Organization allows).
 
 The first deploy takes ~15–20 minutes (the database is created); later deploys take ~3–5 minutes.
 App URL: `http://inventory-crud-app-<AWS-account-id>.<region>.elasticbeanstalk.com`
