@@ -1,0 +1,24 @@
+name: Hyderabad region check
+on:
+  push:
+    branches: [aws-check]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-southeast-2
+      - run: |
+          set +e
+          echo "PROBE region-status $(aws account get-region-opt-status --region-name ap-south-2 --query RegionOptStatus --output text 2>&1 | head -c 200)"
+          t() { l=$1; shift; out=$("$@" --region ap-south-2 2>&1 >/dev/null); rc=$?
+            if [ $rc -eq 0 ]; then r=ALLOWED; elif echo "$out" | grep -qi "explicit deny"; then r=DENIED-ORG; else r="OTHER: $(echo "$out" | head -c 200)"; fi
+            echo "PROBE $l $r"; }
+          t cloudformation aws cloudformation list-stacks
+          t elasticbeanstalk aws elasticbeanstalk describe-applications
+          t ec2 aws ec2 describe-vpcs
+          t rds aws rds describe-db-instances
+          t secretsmanager aws secretsmanager list-secrets
