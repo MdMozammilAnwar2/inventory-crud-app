@@ -105,6 +105,22 @@ jobs:
 
       - name: Create / update infrastructure (first run takes ~15 min for the database)
         run: |
+          show_failures() {
+            echo "---- CloudFormation failure reasons ----"
+            aws cloudformation describe-stack-events --stack-name "$STACK_NAME" \
+              --query "StackEvents[?contains(ResourceStatus,'FAILED')].[LogicalResourceId,ResourceStatus,ResourceStatusReason]" \
+              --output text | head -20
+          }
+          STATUS=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
+            --query "Stacks[0].StackStatus" --output text 2>/dev/null || echo NONE)
+          echo "Current stack status: $STATUS"
+          if [ "$STATUS" = "ROLLBACK_COMPLETE" ]; then
+            echo "Previous first-time create failed; showing why, then removing it so it can be recreated."
+            show_failures
+            aws cloudformation delete-stack --stack-name "$STACK_NAME"
+            aws cloudformation wait stack-delete-complete --stack-name "$STACK_NAME"
+          fi
+          trap 'show_failures' ERR
           aws cloudformation deploy \
             --stack-name "$STACK_NAME" \
             --template-file infra/stack.yml \
