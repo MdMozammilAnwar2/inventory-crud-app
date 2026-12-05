@@ -6,6 +6,9 @@ on:
     paths: ['mobile/**', '.github/workflows/mobile-apk.yml']
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -48,3 +51,26 @@ jobs:
         with:
           name: InventoryManager-apk
           path: InventoryManager.apk
+
+      - name: Publish as GitHub Release
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="apk-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" InventoryManager.apk \
+            --title "Inventory Manager APK (build ${GITHUB_RUN_NUMBER})" \
+            --notes "Android app for the Inventory CRUD API. Commit ${GITHUB_SHA::7}." \
+            --latest
+
+      - name: Save APK to the apk-builds branch
+        working-directory: .
+        run: |
+          mkdir /tmp/apkbranch && cp InventoryManager.apk /tmp/apkbranch/
+          cd /tmp/apkbranch
+          git init -q -b apk-builds
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add InventoryManager.apk
+          git commit -q -m "APK build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" apk-builds
